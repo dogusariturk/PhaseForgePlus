@@ -30,6 +30,7 @@ from phaseforgeplus.utils.hinge import _VACANCY, HingeOptions, _PhaseEnergy
 __all__ = ["PresenceCell", "PresenceOptions", "PresencePenalty"]
 
 _EPS = 1e-12
+_MAX_END_WIDTH = 0.5  # end windows must stay below the middle of the composition range
 
 
 @dataclass(frozen=True)
@@ -60,7 +61,7 @@ class PresenceOptions:
             raise ValueError(f"margin must be finite and non-negative, got {self.margin}")
         if self.grid_points < 2 or self.end_points < 2:
             raise ValueError("grid_points and end_points must be at least 2")
-        if not 0 < self.x_min < self.end_width < 0.5:
+        if not 0 < self.x_min < self.end_width < _MAX_END_WIDTH:
             raise ValueError(f"need 0 < x_min < end_width < 0.5, got {self.x_min}, {self.end_width}")
 
     def grid(self) -> np.ndarray:
@@ -119,7 +120,7 @@ class PresenceCell:
 def _lower_hull(xs: np.ndarray, gs: np.ndarray) -> np.ndarray:
     """Return the indices of the lower convex hull vertices of points (xs, gs), in increasing x."""
     order = np.lexsort((gs, xs))
-    keep = np.r_[True, np.diff(xs[order]) > _EPS]   # lowest energy at each composition
+    keep = np.r_[True, np.diff(xs[order]) > _EPS]  # lowest energy at each composition
     order = order[keep]
     hull: list[int] = []
     for k in order:
@@ -201,7 +202,9 @@ class PresencePenalty:
         self.cells = [cell if isinstance(cell, PresenceCell) else PresenceCell.from_mapping(cell) for cell in cells]
         self.against = [self._validate(cell, db) for cell in self.cells]
         components = [*elements, _VACANCY]
-        names = sorted({name for cell, other in zip(self.cells, self.against, strict=True) for name in (cell.phase, *other)})
+        names = sorted(
+            {name for cell, other in zip(self.cells, self.against, strict=True) for name in (cell.phase, *other)}
+        )
         self._phases = {name: _PhaseEnergy(db, components, name, self.symbols, element) for name in names}
         for cell in self.cells:
             if not self._phases[cell.phase].stoichiometric:
@@ -255,9 +258,15 @@ class PresencePenalty:
             energies, gradients, compositions, labels = [], [], [], []
             for name in other:
                 g, dg = self._phases[name].evaluate(temperature, self._configurations[name], theta)
-                energies.append(g); gradients.append(dg); compositions.append(self._compositions[name])
+                energies.append(g)
+                gradients.append(dg)
+                compositions.append(self._compositions[name])
                 labels += [name] * len(g)
-            energies, gradients, compositions = np.concatenate(energies), np.vstack(gradients), np.concatenate(compositions)
+            energies, gradients, compositions = (
+                np.concatenate(energies),
+                np.vstack(gradients),
+                np.concatenate(compositions),
+            )
             hull = _lower_hull(compositions, energies)
             for k in members:
                 cell = self.cells[k]
@@ -266,8 +275,11 @@ class PresencePenalty:
                 i, j, w = _bracket(compositions, hull, x)
                 h = (1 - w) * energies[i] + w * energies[j]
                 dh = (1 - w) * gradients[i] + w * gradients[j]
-                out[k] = (float(g_p[0] - h), dg_p[0] - dh,
-                          {"left": (labels[i], float(compositions[i])), "right": (labels[j], float(compositions[j]))})
+                out[k] = (
+                    float(g_p[0] - h),
+                    dg_p[0] - dh,
+                    {"left": (labels[i], float(compositions[i])), "right": (labels[j], float(compositions[j]))},
+                )
         return out  # type: ignore[return-value]
 
     def __call__(self, theta: np.ndarray) -> tuple[float, np.ndarray]:

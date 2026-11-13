@@ -74,7 +74,7 @@ class TestPresencePenalty:
         """Test the one-sided slopes where the hull distance crosses the margin: zero below, linear onset above."""
         db, names, theta = setup_synthetic()
         index = names.index("VV0001")
-        theta[index] = solution_at_half(theta, names) + 100.0   # distance exactly at the margin
+        theta[index] = solution_at_half(theta, names) + 100.0  # distance exactly at the margin
         presence = PresencePenalty(db, names, [CELL], "W")
         step = 1e-2
         up, down = theta.copy(), theta.copy()
